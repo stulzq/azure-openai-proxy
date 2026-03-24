@@ -28,11 +28,28 @@ type DeploymentInfo struct {
 }
 
 func ModelProxy(c *gin.Context) {
-	// Create a channel to receive the results of each request
-	results := make(chan []map[string]interface{}, len(ModelDeploymentConfig))
+	// Separate Azure and MiniMax deployments
+	var azureDeployments []DeploymentConfig
+	var minimaxModels []map[string]interface{}
 
-	// Send a request for each deployment in the map
 	for _, deployment := range ModelDeploymentConfig {
+		if deployment.ProviderType == "minimax" {
+			// For MiniMax, return static model info (no /v1/models endpoint)
+			minimaxModels = append(minimaxModels, map[string]interface{}{
+				"id":       deployment.ModelName,
+				"object":   "model",
+				"owned_by": "minimax",
+			})
+		} else {
+			azureDeployments = append(azureDeployments, deployment)
+		}
+	}
+
+	// Create a channel to receive the results of each Azure request
+	results := make(chan []map[string]interface{}, len(azureDeployments))
+
+	// Send a request for each Azure deployment in the map
+	for _, deployment := range azureDeployments {
 		go func(deployment DeploymentConfig) {
 			// Create the request
 			req, err := http.NewRequest(http.MethodGet, deployment.Endpoint+"/openai/deployments?api-version=2022-12-01", nil)
@@ -80,14 +97,18 @@ func ModelProxy(c *gin.Context) {
 		}(deployment)
 	}
 
-	// Wait for all requests to finish and collect the results
+	// Wait for all Azure requests to finish and collect the results
 	var allResults []map[string]interface{}
-	for i := 0; i < len(ModelDeploymentConfig); i++ {
+	for i := 0; i < len(azureDeployments); i++ {
 		result := <-results
 		if result != nil {
 			allResults = append(allResults, result...)
 		}
 	}
+
+	// Append MiniMax models
+	allResults = append(allResults, minimaxModels...)
+
 	var info = DeploymentInfo{Data: allResults, Object: "list"}
 	combinedResults, err := json.Marshal(info)
 	if err != nil {
@@ -152,6 +173,12 @@ func Proxy(c *gin.Context, requestConverter RequestConverter) {
 			return
 		}
 
+		// Select converter based on provider type
+		converter := requestConverter
+		if deployment.ProviderType == "minimax" {
+			converter = NewMiniMaxConverter()
+		}
+
 		// get auth token from header or deployemnt config
 		token := deployment.ApiKey
 		if token == "" {
@@ -162,16 +189,24 @@ func Proxy(c *gin.Context, requestConverter RequestConverter) {
 			util.SendError(c, errors.New("token is empty"))
 			return
 		}
-		req.Header.Set(AuthHeaderKey, token)
-		req.Header.Del("Authorization")
+
+		// For non-MiniMax providers, use Azure api-key auth
+		if deployment.ProviderType != "minimax" {
+			req.Header.Set(AuthHeaderKey, token)
+			req.Header.Del("Authorization")
+		}
 
 		originURL := req.URL.String()
-		req, err = requestConverter.Convert(req, deployment)
+		req, err = converter.Convert(req, deployment)
 		if err != nil {
 			util.SendError(c, errors.Wrap(err, "convert request error"))
 			return
 		}
-		log.Printf("proxying request [%s] %s -> %s", model, originURL, req.URL.String())
+		provider := deployment.ProviderType
+		if provider == "" {
+			provider = "azure"
+		}
+		log.Printf("proxying request [%s/%s] %s -> %s", provider, model, originURL, req.URL.String())
 	}
 
 	proxy := &httputil.ReverseProxy{Director: director}

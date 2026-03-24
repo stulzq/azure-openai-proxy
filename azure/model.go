@@ -18,6 +18,7 @@ type DeploymentConfig struct {
 	Endpoint       string   `yaml:"endpoint" json:"endpoint" mapstructure:"endpoint"`                      // deployment endpoint
 	ApiKey         string   `yaml:"api_key" json:"api_key" mapstructure:"api_key"`                         // secrect key1 or 2
 	ApiVersion     string   `yaml:"api_version" json:"api_version" mapstructure:"api_version"`             // deployment version, not required
+	ProviderType   string   `yaml:"provider_type" json:"provider_type" mapstructure:"provider_type"`       // provider type: "azure" (default) or "minimax"
 	EndpointUrl    *url.URL // url.URL form deployment endpoint
 }
 
@@ -97,4 +98,35 @@ func NewTemplateConverter(tpl string) *TemplateConverter {
 		Tpl:      tpl,
 		Tempalte: _template,
 	}
+}
+
+// MiniMaxConverter converts OpenAI API requests to MiniMax API requests.
+// MiniMax provides an OpenAI-compatible API at https://api.minimax.io/v1,
+// so the conversion is straightforward: redirect to MiniMax endpoint with Bearer auth.
+type MiniMaxConverter struct{}
+
+func (c *MiniMaxConverter) Name() string {
+	return "MiniMax"
+}
+
+func (c *MiniMaxConverter) Convert(req *http.Request, config *DeploymentConfig) (*http.Request, error) {
+	req.Host = config.EndpointUrl.Host
+	req.URL.Scheme = config.EndpointUrl.Scheme
+	req.URL.Host = config.EndpointUrl.Host
+	// MiniMax uses OpenAI-compatible paths, keep the original path (e.g. /v1/chat/completions)
+	// No need to add api-version or transform the path
+
+	// MiniMax uses Bearer token auth instead of Azure's api-key header
+	token := config.ApiKey
+	if token == "" {
+		token = strings.TrimPrefix(req.Header.Get(AuthHeaderKey), "")
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Del(AuthHeaderKey)
+
+	return req, nil
+}
+
+func NewMiniMaxConverter() *MiniMaxConverter {
+	return &MiniMaxConverter{}
 }

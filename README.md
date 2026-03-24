@@ -10,8 +10,8 @@
 
 English|[中文](https://www.cnblogs.com/stulzq/p/17271937.html)
 
-Azure OpenAI Service Proxy, convert OpenAI official API request to Azure OpenAI API request, support all models, support GPT-4,Embeddings.
->Eliminate the differences between OpenAI and Azure OpenAI, acting as a bridge connecting them, OpenAI ecosystem accesses Azure OpenAI at zero cost.
+Azure OpenAI Service Proxy, convert OpenAI official API request to Azure OpenAI API request, support all models, support GPT-4,Embeddings. Also supports [MiniMax](https://www.minimaxi.com/) as an alternative backend provider.
+>Eliminate the differences between OpenAI and Azure OpenAI, acting as a bridge connecting them, OpenAI ecosystem accesses Azure OpenAI at zero cost. Now also supports MiniMax cloud models (MiniMax-M2.7, MiniMax-M2.5, MiniMax-M2.5-highspeed) as backend.
 
 ![aoai-proxy.jpg](assets/images/aoai-proxy.jpg)
 
@@ -258,6 +258,69 @@ azure-openai:
     networks:
       - chatgpt-ns
 ````
+
+### Use MiniMax as Backend
+
+[MiniMax](https://www.minimaxi.com/) provides an OpenAI-compatible API. You can use this proxy to route requests to MiniMax models alongside or instead of Azure OpenAI.
+
+**Environment Variables:**
+
+| Name                  | Desc                                                         | Default                |
+| --------------------- | ------------------------------------------------------------ | ---------------------- |
+| MINIMAX_API_KEY       | Your MiniMax API key. Setting this enables MiniMax support.  | N                      |
+| MINIMAX_ENDPOINT      | MiniMax API endpoint                                         | https://api.minimax.io/v1 |
+| MINIMAX_MODEL_MAPPER  | Comma-separated model mappings (optional). If not set, default models are registered: MiniMax-M2.7, MiniMax-M2.5, MiniMax-M2.5-highspeed | N |
+
+**Example with Docker:**
+
+````shell
+docker run -d -p 8080:8080 --name=azure-openai-proxy \
+  --env MINIMAX_API_KEY=your_minimax_api_key \
+  stulzq/azure-openai-proxy:latest
+````
+
+**Call MiniMax API through the proxy:**
+
+````shell
+curl --location --request POST 'localhost:8080/v1/chat/completions' \
+-H 'Authorization: Bearer <MiniMax API Key>' \
+-H 'Content-Type: application/json' \
+-d '{
+    "max_tokens": 1000,
+    "model": "MiniMax-M2.7",
+    "temperature": 0.8,
+    "messages": [
+        {
+            "role": "user",
+            "content": "Hello"
+        }
+    ]
+}'
+````
+
+**Use Config File with MiniMax:**
+
+````yaml
+api_base: "/v1"
+deployment_config:
+  # Azure OpenAI deployments
+  - deployment_name: "gpt-4-deployment"
+    model_name: "gpt-4"
+    endpoint: "https://xxx.openai.azure.com/"
+    api_key: "azure-key"
+    api_version: "2024-02-01"
+  # MiniMax deployments
+  - model_name: "MiniMax-M2.7"
+    endpoint: "https://api.minimax.io/v1"
+    api_key: "your-minimax-key"
+    provider_type: "minimax"
+  - model_name: "MiniMax-M2.5-highspeed"
+    endpoint: "https://api.minimax.io/v1"
+    api_key: "your-minimax-key"
+    provider_type: "minimax"
+````
+
+You can mix Azure OpenAI and MiniMax models in the same configuration. The proxy automatically selects the correct backend based on the `provider_type` field.
 
 
 
