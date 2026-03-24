@@ -42,6 +42,9 @@ func Init() error {
 		}
 	}
 
+	// Initialize MiniMax from environment variables
+	InitMiniMaxFromEnv()
+
 	// ensure apiBase likes /v1
 	viper.SetDefault("api_base", "/v1")
 	apiBase := viper.GetString("api_base")
@@ -86,6 +89,60 @@ func InitFromEnvironmentVariables(apiVersion, endpoint, openaiModelMapper string
 				EndpointUrl:    u,
 				ApiKey:         "",
 				ApiVersion:     apiVersion,
+			}
+		}
+	}
+}
+
+// InitMiniMaxFromEnv initializes MiniMax provider from environment variables.
+// Set MINIMAX_API_KEY to enable MiniMax support.
+// Optionally set MINIMAX_ENDPOINT (default: https://api.minimax.io/v1) and
+// MINIMAX_MODEL_MAPPER (e.g. MiniMax-M2.7=MiniMax-M2.7,MiniMax-M2.5-highspeed=MiniMax-M2.5-highspeed).
+// If MINIMAX_MODEL_MAPPER is not set, default models (MiniMax-M2.7, MiniMax-M2.5, MiniMax-M2.5-highspeed) are registered.
+func InitMiniMaxFromEnv() {
+	apiKey := viper.GetString(constant.ENV_MINIMAX_API_KEY)
+	if apiKey == "" {
+		return
+	}
+
+	log.Println("Init MiniMax from environment variables")
+
+	endpoint := viper.GetString(constant.ENV_MINIMAX_ENDPOINT)
+	if endpoint == "" {
+		endpoint = "https://api.minimax.io/v1"
+	}
+
+	modelMapper := viper.GetString(constant.ENV_MINIMAX_MODEL_MAPPER)
+
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		log.Fatalf("parse MiniMax endpoint error: %s", err.Error())
+	}
+
+	if modelMapper != "" {
+		for _, pair := range strings.Split(modelMapper, ",") {
+			info := strings.Split(pair, "=")
+			modelName := strings.TrimSpace(info[0])
+			ModelDeploymentConfig[modelName] = DeploymentConfig{
+				DeploymentName: modelName,
+				ModelName:      modelName,
+				Endpoint:       endpoint,
+				EndpointUrl:    u,
+				ApiKey:         apiKey,
+				ProviderType:   "minimax",
+			}
+		}
+	} else {
+		// Register default MiniMax models
+		defaultModels := []string{"MiniMax-M2.7", "MiniMax-M2.5", "MiniMax-M2.5-highspeed"}
+		for _, model := range defaultModels {
+			ModelDeploymentConfig[model] = DeploymentConfig{
+				DeploymentName: model,
+				ModelName:      model,
+				Endpoint:       endpoint,
+				EndpointUrl:    u,
+				ApiKey:         apiKey,
+				ProviderType:   "minimax",
 			}
 		}
 	}
